@@ -177,6 +177,22 @@ pub enum SetupAction {
         compositor_type: CompositorType,
     },
 
+    /// xAI Grok STT: device-code login, logout, or status
+    Xai {
+        /// Sign in with SuperGrok / X Premium+ (device code)
+        #[arg(long)]
+        login: bool,
+        /// Forget stored xAI OAuth tokens
+        #[arg(long)]
+        logout: bool,
+        /// Show whether an xAI OAuth session exists
+        #[arg(long)]
+        status: bool,
+        /// With --login: print the URL only (no xdg-open)
+        #[arg(long)]
+        no_browser: bool,
+    },
+
     /// Download the Silero VAD model for speech detection
     Vad {
         /// Show VAD model status
@@ -623,6 +639,29 @@ mod tests {
                 assert!(!qml, "should have qml=false");
             }
             _ => panic!("Expected Setup Dms command"),
+        }
+    }
+
+    #[test]
+    fn test_setup_xai_login() {
+        let cli = Cli::parse_from(["voxtype", "setup", "xai", "--login"]);
+        match cli.command {
+            Some(Commands::Setup {
+                action:
+                    Some(SetupAction::Xai {
+                        login,
+                        logout,
+                        status,
+                        no_browser,
+                    }),
+                ..
+            }) => {
+                assert!(login);
+                assert!(!logout);
+                assert!(!status);
+                assert!(!no_browser);
+            }
+            _ => panic!("Expected Setup Xai command"),
         }
     }
 }

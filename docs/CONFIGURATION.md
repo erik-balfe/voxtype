@@ -46,6 +46,7 @@ Selects which speech-to-text engine to use for transcription.
 - `dolphin` - Dictation-optimized CTC via ONNX Runtime (Chinese + English)
 - `omnilingual` - FunASR Omnilingual CTC via ONNX Runtime (50+ languages)
 - `cohere` - Cohere Transcribe encoder-decoder via ONNX Runtime (#1 Open ASR Leaderboard, 14 languages, ~3 GB model)
+- `xai` - xAI Grok Speech-to-Text (cloud batch REST; ships in the default binary)
 
 **Example:**
 ```toml
@@ -1658,6 +1659,28 @@ cargo build --release
 ```
 
 The Soniox backend pulls in a small WebSocket client (tokio-tungstenite + rustls) and an async HTTP client (reqwest) for the async API. They ship in every release binary so the engine surface stays uniform across flavors.
+
+---
+
+## [xai]
+
+Configuration for xAI Grok Speech-to-Text. Only used when `engine = "xai"`. Ships in the default binary (no Cargo feature).
+
+Batch REST: record, stop, upload WAV to `https://api.x.ai/v1/stt`. Not live captions. Audio leaves the machine.
+
+Auth (first match wins at runtime): `--xai-api-key`, `VOXTYPE_XAI_API_KEY`, `XAI_API_KEY`, `[xai] api_key`, then OAuth from `voxtype setup xai --login` (`$XDG_DATA_HOME/voxtype/xai-oauth.json`).
+
+See [XAI.md](XAI.md).
+
+```toml
+engine = "xai"
+
+[xai]
+# api_key = "xai-..."
+# language = "en"   # omit or "auto" for autodetect (then format is omitted)
+format = true
+timeout_secs = 120
+```
 
 ---
 

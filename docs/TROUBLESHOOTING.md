@@ -16,6 +16,7 @@ Solutions to common issues when using Voxtype.
   - [Wrong characters on non-US keyboard layouts](#wrong-characters-on-non-us-keyboard-layouts-yz-swapped-qwertz-azerty)
 - [Performance Issues](#performance-issues)
 - [Soniox Backend Issues](#soniox-backend-issues)
+- [xAI Grok STT Issues](#xai-grok-stt-issues)
 - [Media Does Not Pause While Recording (Omarchy Quattro)](#media-does-not-pause-while-recording-omarchy-quattro)
 - [Quickshell OSD Issues](#quickshell-osd-issues)
 - [Systemd Service Issues](#systemd-service-issues)
@@ -1145,6 +1146,28 @@ async_max_wait_secs = 300
 ### Post-stop "Streaming Error: Soniox server error (408): Request timeout"
 
 This notification used to appear when you released the hotkey and Soniox's server-side timer fired before the connection fully closed. Voxtype now suppresses 408s that arrive **after** you've signalled end-of-audio, so this should be silent. If you still see it, your build predates the fix (any release v0.7.5 or later includes it).
+
+---
+
+## xAI Grok STT Issues
+
+### "xAI engine needs credentials"
+
+Set `[xai] api_key`, `VOXTYPE_XAI_API_KEY` / `XAI_API_KEY`, or run `voxtype setup xai --login`. Then `systemctl --user restart voxtype`.
+
+### 401 Unauthorized
+
+API key invalid, or OAuth access token expired and refresh failed. Re-run `voxtype setup xai --login`, or replace the key. SuperGrok / X Premium+ is required for the device-code path.
+
+### 400 with format / language
+
+xAI rejects `format=true` without a language code. Leave `[xai] language` unset (or `auto`) for autodetect — Voxtype then omits `format`. Or set `language = "en"` (or `ru`, …) and keep `format = true`.
+
+### Audio uploaded but empty transcript
+
+Check the take was not silence. xAI is batch-only: stop recording, then wait for the upload. It is not live captions.
+
+See [XAI.md](XAI.md).
 
 ---
 

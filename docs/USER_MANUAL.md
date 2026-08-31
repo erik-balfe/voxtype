@@ -485,6 +485,22 @@ language_hints = ["en"]
 
 See [SONIOX.md](SONIOX.md) for the full reference (realtime vs async modes, performance tips with dotoold, privacy considerations).
 
+### Cloud Backend: xAI Grok STT
+
+Batch REST transcription via Grok Speech-to-Text. Good multilingual accuracy (including Russian + English). Audio is uploaded after you stop recording.
+
+```toml
+engine = "xai"
+```
+
+Then either set `[xai] api_key` / `XAI_API_KEY`, or sign in:
+
+```bash
+voxtype setup xai --login
+```
+
+See [XAI.md](XAI.md).
+
 ### Creating a Custom Configuration
 
 ```bash
