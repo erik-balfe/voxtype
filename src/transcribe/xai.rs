@@ -42,9 +42,9 @@ impl XaiTranscriber {
             .trim_end_matches('/')
             .to_string();
 
-        if !endpoint.starts_with("https://") && !endpoint.starts_with("http://") {
+        if !endpoint.starts_with("https://") {
             return Err(TranscribeError::ConfigError(format!(
-                "xAI endpoint must be http(s), got: {endpoint}"
+                "xAI endpoint must be https, got: {endpoint}"
             )));
         }
 
@@ -264,5 +264,17 @@ mod tests {
         assert!(s.contains("name=\"language\""));
         assert!(s.contains("name=\"format\""));
         assert!(s.find("name=\"file\"").unwrap() > s.find("name=\"language\"").unwrap());
+    }
+
+    #[test]
+    fn rejects_http_endpoint() {
+        let cfg = XaiConfig {
+            api_key: Some("xai-test".into()),
+            endpoint: Some("http://127.0.0.1/stt".into()),
+            ..XaiConfig::default()
+        };
+        let err = XaiTranscriber::new(&cfg).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("https"), "{msg}");
     }
 }

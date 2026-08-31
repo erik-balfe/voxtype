@@ -68,8 +68,35 @@ fn now_unix() -> u64 {
 }
 
 fn token_exp_unix(auth: &StoredAuth) -> u64 {
-    let lifetime = auth.tokens.expires_in.unwrap_or(6 * 3600);
+    // Unknown lifetime: assume 15m so we refresh early instead of serving
+    // a dead bearer for hours.
+    let lifetime = auth.tokens.expires_in.unwrap_or(15 * 60);
     auth.last_refresh_unix.saturating_add(lifetime)
+}
+
+/// Decide whether to reuse the on-disk session or redeem `refresh_token`.
+/// Extracted so 401/force vs concurrent-rotation can be unit-tested without HTTP.
+#[derive(Debug, PartialEq, Eq)]
+enum RefreshPlan {
+    UseStore,
+    Redeem,
+    LoggedOut,
+}
+
+fn plan_refresh(caller: &StoredAuth, store: Option<&StoredAuth>, force: bool) -> RefreshPlan {
+    let Some(fresh) = store else {
+        return RefreshPlan::LoggedOut;
+    };
+    if fresh.tokens.refresh_token != caller.tokens.refresh_token
+        || fresh.tokens.access_token != caller.tokens.access_token
+    {
+        // Another thread already rotated. Never redeem the caller's stale refresh.
+        return RefreshPlan::UseStore;
+    }
+    if !force && !needs_refresh_auth(fresh) {
+        return RefreshPlan::UseStore;
+    }
+    RefreshPlan::Redeem
 }
 
 fn needs_refresh_auth(auth: &StoredAuth) -> bool {
@@ -163,23 +190,19 @@ fn discovery() -> Result<String> {
     Ok(token)
 }
 
-fn refresh_tokens(auth: &StoredAuth) -> Result<StoredAuth> {
+fn refresh_tokens(auth: &StoredAuth, force: bool) -> Result<StoredAuth> {
     let _guard = REFRESH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    // After the lock: if another thread already rotated tokens, use that
-    // store — never redeem the caller's now-stale refresh_token.
-    let auth = if let Ok(Some(fresh)) = read_store() {
-        if fresh.tokens.refresh_token != auth.tokens.refresh_token
-            || fresh.tokens.access_token != auth.tokens.access_token
-        {
-            return Ok(fresh);
+    let store = read_store()?;
+    match plan_refresh(auth, store.as_ref(), force) {
+        RefreshPlan::LoggedOut => {
+            bail!("xAI OAuth session gone (logged out?) — run: voxtype setup xai --login")
         }
-        if !needs_refresh_auth(&fresh) {
-            return Ok(fresh);
+        RefreshPlan::UseStore => {
+            return Ok(store.expect("UseStore implies Some"));
         }
-        fresh
-    } else {
-        auth.clone()
-    };
+        RefreshPlan::Redeem => {}
+    }
+    let auth = store.unwrap_or_else(|| auth.clone());
     let token_endpoint = if !auth.token_endpoint.is_empty() {
         validate_oauth_url(&auth.token_endpoint)?;
         auth.token_endpoint.clone()
@@ -230,14 +253,17 @@ pub fn access_token() -> Result<String> {
         return Ok(auth.tokens.access_token);
     }
     tracing::info!("xAI OAuth access token near expiry; refreshing");
-    let next = refresh_tokens(&auth)?;
+    let next = refresh_tokens(&auth, false)?;
     cache_put(&next.tokens.access_token, token_exp_unix(&next));
     Ok(next.tokens.access_token)
 }
 
 pub fn force_refresh() -> Result<String> {
+    if let Ok(mut g) = TOKEN_CACHE.lock() {
+        *g = None;
+    }
     let auth = read_store()?.context("no xAI OAuth session")?;
-    let next = refresh_tokens(&auth)?;
+    let next = refresh_tokens(&auth, true)?;
     cache_put(&next.tokens.access_token, token_exp_unix(&next));
     Ok(next.tokens.access_token)
 }
@@ -281,7 +307,6 @@ pub fn login_device_code(open_browser: bool) -> Result<()> {
     eprintln!("  2. If prompted, enter code: {user_code}");
     if open_browser {
         let _ = std::process::Command::new("xdg-open")
-            .arg("--")
             .arg(verification)
             .spawn();
         eprintln!("  (Tried to open a browser)");
@@ -400,5 +425,34 @@ mod tests {
         assert!(cache_get_if_fresh().is_none());
         cache_put("live", now_unix() + 3600);
         assert_eq!(cache_get_if_fresh().as_deref(), Some("live"));
+    }
+
+    #[test]
+    fn force_refresh_redeems_even_when_ttl_says_fresh() {
+        let auth = sample(now_unix(), 3600);
+        assert!(!needs_refresh_auth(&auth));
+        assert_eq!(plan_refresh(&auth, Some(&auth), true), RefreshPlan::Redeem);
+        assert_eq!(
+            plan_refresh(&auth, Some(&auth), false),
+            RefreshPlan::UseStore
+        );
+    }
+
+    #[test]
+    fn concurrent_rotation_does_not_redeem_stale_refresh() {
+        let caller = sample(now_unix(), 3600);
+        let mut store = caller.clone();
+        store.tokens.access_token = "new-a".into();
+        store.tokens.refresh_token = "new-r".into();
+        assert_eq!(
+            plan_refresh(&caller, Some(&store), true),
+            RefreshPlan::UseStore
+        );
+    }
+
+    #[test]
+    fn logout_during_refresh_is_logged_out() {
+        let auth = sample(now_unix(), 3600);
+        assert_eq!(plan_refresh(&auth, None, true), RefreshPlan::LoggedOut);
     }
 }
