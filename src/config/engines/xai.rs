@@ -25,6 +25,13 @@ pub struct XaiConfig {
     #[serde(default)]
     pub language: Option<String>,
 
+    /// STT model slug. Default: `grok-voice-transcribe-2.0`.
+    ///
+    /// The field must be sent on every request: omitting it makes the API
+    /// fall back to legacy Transcribe 1.0.
+    #[serde(default)]
+    pub model: Option<String>,
+
     /// Inverse text normalization. Default true when a language is set.
     #[serde(default = "default_true")]
     pub format: bool,
@@ -40,6 +47,7 @@ impl Default for XaiConfig {
             api_key: None,
             endpoint: None,
             language: None,
+            model: None,
             format: true,
             timeout_secs: Some(120),
         }

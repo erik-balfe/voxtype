@@ -12,11 +12,13 @@ use std::time::Duration;
 use ureq::serde_json;
 
 const DEFAULT_ENDPOINT: &str = "https://api.x.ai/v1/stt";
+pub const DEFAULT_MODEL: &str = "grok-voice-transcribe-2.0";
 
 #[derive(Debug)]
 pub struct XaiTranscriber {
     endpoint: String,
     language: Option<String>,
+    model: String,
     format: bool,
     timeout: Duration,
     api_key: Option<String>,
@@ -55,8 +57,17 @@ impl XaiTranscriber {
             .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto"))
             .map(|s| s.to_string());
 
+        let model = config
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(DEFAULT_MODEL)
+            .to_string();
+
         tracing::info!(
-            "Configured xAI STT: endpoint={endpoint}, language={}, auth={}",
+            "Configured xAI STT: endpoint={endpoint}, model={}, language={}, auth={}",
+            model,
             language.as_deref().unwrap_or("auto"),
             if api_key.is_some() {
                 "api_key"
@@ -68,6 +79,7 @@ impl XaiTranscriber {
         Ok(Self {
             endpoint,
             language,
+            model,
             format: config.format,
             timeout: Duration::from_secs(config.timeout_secs.unwrap_or(120).max(5)),
             api_key,
@@ -113,6 +125,7 @@ impl XaiTranscriber {
                 .as_nanos()
         );
         let mut body = Vec::new();
+        push_text_field(&mut body, &boundary, "model", &self.model);
         if let Some(ref lang) = self.language {
             push_text_field(&mut body, &boundary, "language", lang);
             if self.format {
@@ -239,6 +252,7 @@ mod tests {
         let t = XaiTranscriber {
             endpoint: "https://api.x.ai/v1/stt".into(),
             language: None,
+            model: DEFAULT_MODEL.into(),
             format: true,
             timeout: Duration::from_secs(5),
             api_key: Some("test".into()),
@@ -247,6 +261,9 @@ mod tests {
         let s = String::from_utf8_lossy(&body);
         assert!(!s.contains("name=\"format\""), "format requires language");
         assert!(!s.contains("name=\"language\""));
+        assert!(s.contains("name=\"model\""));
+        assert!(s.contains(DEFAULT_MODEL));
+        assert!(s.find("name=\"file\"").unwrap() > s.find("name=\"model\"").unwrap());
         assert!(s.contains("name=\"file\""));
     }
 
@@ -255,14 +272,17 @@ mod tests {
         let t = XaiTranscriber {
             endpoint: "https://api.x.ai/v1/stt".into(),
             language: Some("en".into()),
+            model: DEFAULT_MODEL.into(),
             format: true,
             timeout: Duration::from_secs(5),
             api_key: Some("test".into()),
         };
         let (_b, body) = t.build_multipart(b"WAV");
         let s = String::from_utf8_lossy(&body);
+        assert!(s.contains("name=\"model\""));
         assert!(s.contains("name=\"language\""));
         assert!(s.contains("name=\"format\""));
+        assert!(s.find("name=\"model\"").unwrap() < s.find("name=\"language\"").unwrap());
         assert!(s.find("name=\"file\"").unwrap() > s.find("name=\"language\"").unwrap());
     }
 
